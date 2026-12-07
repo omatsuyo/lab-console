@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PIコンソール — AI研究ラボ指令室</title>
+<style>
+/* ===== Design tokens（意味役割で定義・画面はトークンのみ参照） ===== */
+:root{
+  --bg:#0b0e14;            /* ベース（真黒は使わない） */
+  --surface:#12161f;       /* カード */
+  --surface-2:#181d29;     /* 押下・ほわほわ層 */
+  --surface-3:#202636;     /* hover/overlay */
+  --text:#f0f3f9;
+  --text-2:#a8b1c3;
+  --text-3:#737d92;
+  --border:rgba(255,255,255,.07);
+  --border-strong:rgba(255,255,255,.16);
+  --accent:#5b8cff;        /* 唯一のアクセント＝操作可能なものだけ */
+  --ok:#34d399; --warn:#fbbf24; --err:#f87171; /* 彩色は状態のみに使う */
+  --r:14px; --r-s:9px;
+  --sp:16px;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 8px 24px rgba(0,0,0,.25);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI",Meiryo,sans-serif;line-height:1.65;font-size:14px;padding:0 0 40px}
+.wrap{max-width:880px;margin:0 auto;padding:0 18px}
+
+/* ===== ヘッダー（固定・透過blur） ===== */
+header{position:sticky;top:0;z-index:20;background:rgba(11,14,20,.82);-webkit-backdrop-filter:saturate(180%) blur(14px);backdrop-filter:saturate(180%) blur(14px);border-bottom:1px solid var(--border)}
+.hrow{max-width:880px;margin:0 auto;padding:12px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{font-size:16px;font-weight:700;letter-spacing:.2px}
+.logo .mark{color:var(--accent)}
+.hspace{flex:1}
+.hpill{font-size:12px;color:var(--text-2);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:5px 12px;display:inline-flex;align-items:center;gap:7px}
+.sdot{width:8px;height:8px;border-radius:50%;background:var(--text-3)}
+.sdot.ok{background:var(--ok);box-shadow:0 0 6px rgba(52,211,153,.6)}
+.sdot.ng{background:var(--err)}
+.sdot.wait{background:var(--warn)}
+#updAt{font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+
+/* ===== 統計カード ===== */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:18px 0 14px}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:13px 15px}
+.stat .l{font-size:11px;color:var(--text-3);margin-bottom:5px}
+.stat .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat .v.ok{color:var(--ok)} .stat .v.warn{color:var(--warn)} .stat .v.err{color:var(--err)} .stat .v.acc{color:var(--accent)}
+.stat .s{font-size:11px;color:var(--text-3);margin-top:3px}
+
+/* ===== セクション／カード ===== */
+section{margin-bottom:18px}
+.sh{display:flex;align-items:baseline;gap:8px;margin:0 2px 8px}
+.sh h2{font-size:14px;font-weight:700}
+.sh .cnt{font-size:11px;color:var(--text-3)}
+.sh .hspace{flex:1}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:var(--sp);box-shadow:var(--shadow)}
+
+/* ===== ボタン（1アクセント・残りは中性） ===== */
+button{font-family:inherit;border:none;border-radius:10px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;transition:background .15s,transform .05s;color:var(--text);background:var(--surface-2);border:1px solid var(--border)}
+button:active{transform:scale(.98)}
+button.primary{background:var(--accent);border-color:transparent;color:#fff}
+button.primary:hover{background:#6e9aff}
+button:hover{background:var(--surface-3)}
+button.small{padding:7px 12px;font-size:12.5px;font-weight:500;border-radius:var(--r-s)}
+button:disabled{opacity:.5;cursor:default}
+button.ghost{background:transparent;border:1px solid var(--border)}
+
+/* ===== 実行履歴（行区切り＋hoverで読みやすく） ===== */
+.runs{padding:2px 0}
+.run{display:flex;align-items:center;gap:10px;padding:11px 8px;border-bottom:1px solid var(--border);font-size:13px;flex-wrap:wrap;transition:background .12s}
+.run:last-child{border-bottom:none}
+.run:hover{background:var(--surface-2)}
+.dot{width:9px;height:9px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)} .dot.ng{background:var(--err)} .dot.run{background:var(--warn);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.run .nm{font-weight:600}
+.badge{font-size:10.5px;font-weight:700;border-radius:999px;padding:2.5px 9px;margin-left:auto}
+.badge.ok{background:rgba(52,211,153,.13);color:var(--ok)}
+.badge.ng{background:rgba(248,113,113,.13);color:var(--err)}
+.badge.run{background:rgba(251,191,36,.13);color:var(--warn)}
+.when{color:var(--text-3);font-size:11.5px;font-variant-numeric:tabular-nums;min-width:88px;text-align:right}
+.run a{color:var(--text-3);font-size:12px;text-decoration:none;border-bottom:1px dotted var(--text-3)}
+.run a:hover{color:var(--accent)}
+
+/* ===== フォーム ===== */
+label{font-size:12px;color:var(--text-2);display:block;margin:12px 2px 5px}
+label:first-child{margin-top:0}
+input[type=text],textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:10px;padding:12px 13px;font-size:15px;font-family:inherit;transition:border .15s}
+input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+textarea{min-height:130px;resize:vertical}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:9px;font-size:13px;font-weight:600;background:var(--bg)}
+.seg button.on{background:var(--surface-3);border-color:var(--accent);color:var(--accent)}
+.sendrow{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.reqno{font-size:12px;color:var(--accent);background:rgba(91,140,255,.12);border:1px solid rgba(91,140,255,.3);border-radius:999px;padding:4px 12px;font-weight:700}
+
+/* ===== ファイル行 ===== */
+.frow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:none;border-bottom:1px solid var(--border);border-radius:0;padding:12px 8px;font-size:13px;font-weight:400;color:var(--text);transition:background .12s}
+.frow:last-child{border-bottom:none}
+.frow:hover{background:var(--surface-2)}
+.frow .ic{flex:none;opacity:.75}
+.frow .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.frow .chev{color:var(--text-3);flex:none}
+.frow.pri .ic{color:var(--accent)}
+.empty{color:var(--text-3);font-size:12.5px;padding:14px 8px}
+
+/* ===== ビューワ ===== */
+.vhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.vtitle{font-size:12.5px;color:var(--warn);word-break:break-all;flex:1}
+#viewHtml{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:16px 18px;overflow-x:auto}
+#viewHtml h1,#viewHtml h2,#viewHtml h3,#viewHtml h4{margin:14px 0 7px;line-height:1.4}
+#viewHtml h1{font-size:17px}#viewHtml h2{font-size:15px}#viewHtml h3{font-size:14px}
+#viewHtml p{margin:7px 0;font-size:13.5px;color:var(--text-2)}
+#viewHtml b{color:var(--text)}
+#viewHtml li{margin:4px 0 4px 18px;font-size:13.5px;color:var(--text-2)}
+#viewHtml code{background:var(--surface-2);border-radius:5px;padding:1px 6px;font-size:12.5px}
+#viewHtml pre{background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:12px;overflow-x:auto;margin:10px 0}
+#viewHtml pre code{padding:0;background:none}
+#viewHtml table{border-collapse:collapse;margin:10px 0;font-size:12.5px;width:100%}
+#viewHtml td,#viewHtml th{border:1px solid var(--border-strong);padding:6px 9px;color:var(--text-2)}
+#viewHtml th{color:var(--text);background:var(--surface-2)}
+#viewHtml hr{border:none;border-top:1px solid var(--border);margin:12px 0}
+iframe{width:100%;border:1px solid var(--border);border-radius:10px;height:72vh;background:#fff}
+
+/* ===== トースト ===== */
+#toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);max-width:92vw;z-index:50;background:var(--surface-3);border:1px solid var(--border-strong);border-left:4px solid var(--accent);border-radius:12px;padding:12px 16px;font-size:13px;opacity:0;pointer-events:none;transition:all .25s;white-space:pre-wrap;word-break:break-all;box-shadow:var(--shadow)}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#toast.err{border-left-color:var(--err)}
+#toast.ok{border-left-color:var(--ok)}
+
+.note{font-size:11.5px;color:var(--text-3);margin-top:10px;line-height:1.7}
+details summary{cursor:pointer;font-weight:700;color:var(--warn);padding:4px 0}
+.warnbox{background:rgba(251,191,36,.07);border:1px solid rgba(251,191,36,.25);border-radius:10px;padding:10px 14px;font-size:12px;color:var(--warn);margin-top:12px;line-height:1.7}
+a{color:var(--accent)}
+footer{margin-top:26px;color:var(--text-3);font-size:11px;text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hrow">
+    <span class="logo"><span class="mark">🔬</span> PIコンソール</span>
+    <span class="hspace"></span>
+    <span class="hpill"><span class="sdot" id="connDot"></span><span id="connTxt">未接続</span></span>
+    <span id="updAt"></span>
+  </div>
+</header>
+
+<div class="wrap">
+
+<details id="setup" open style="margin-top:16px">
+<summary>① 接続設定（初回のみ）</summary>
+<div class="card" style="margin-top:10px">
+<label>リポジトリ（例: omatsuyo/ai-lab）</label>
+<input type="text" id="repo" placeholder="omatsuyo/ai-lab" autocomplete="off">
+<label>トークン（Personal Access Token / Fine-grained）</label>
+<input type="password" id="token" placeholder="github_pat_... または ghp_..." autocomplete="off">
+<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+<button class="primary" id="saveBtn">保存して接続</button>
+<button class="ghost" id="forgetBtn">この端末から設定を消す</button>
+<button class="ghost small" id="peekBtn">表示/隠す</button>
+</div>
+<div class="warnbox">🔒 トークンは<b>この端末のブラウザ内だけ</b>に保存され、送信先は GitHub公式API（api.github.com）のみ。チャット等には絶対に貼らないでください。失効・漏えい時は GitHub → Settings → Developer settings → Tokens で Revoke できます。</div>
+</div>
+</details>
+
+<div id="app" hidden>
+
+<div class="stats">
+  <div class="stat"><div class="l">ハートビート</div><div class="v" id="stHb">—</div><div class="s" id="stHbS">読み込み中…</div></div>
+  <div class="stat"><div class="l">最新の実行</div><div class="v" id="stRun">—</div><div class="s" id="stRunS">読み込み中…</div></div>
+  <div class="stat"><div class="l">受信箱（未処理の仕事）</div><div class="v" id="stInbox">—</div><div class="s">ai_lab/tasks/inbox</div></div>
+  <div class="stat"><div class="l">最新納品日のファイル</div><div class="v" id="stOut">—</div><div class="s" id="stOutS">ai_lab/outputs</div></div>
+</div>
+
+<section>
+<div class="sh"><h2>実行制御</h2><span class="hspace"></span></div>
+<div class="card">
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+    <button class="primary" id="runBtn">▶ 今すぐ1tick回す</button>
+    <button id="refreshBtn">⟳ 更新</button>
+    <button class="ghost small" id="enableBtn">workflow再有効化（60日放置対策）</button>
+    <span class="note" style="margin:0 0 0 auto" id="schedNote">自動実行: 30分毎（GitHub側）</span>
+  </div>
+  <div class="runs" id="runs" style="margin-top:8px"></div>
+</div>
+</section>
+
+<section>
+<div class="sh"><h2>PI指令を送る</h2><span class="cnt">GitHubのコピペ作業は不要</span></div>
+<div class="card">
+  <label>件名（任意・ファイル名の一部になります）</label>
+  <input type="text" id="reqTitle" placeholder="例: GB1解析の進め方指示" autocomplete="off">
+  <label>優先度</label>
+  <div class="seg" id="prioSeg">
+    <button data-v="通常" class="on">通常</button>
+    <button data-v="高">高</button>
+    <button data-v="最優先">最優先</button>
+  </div>
+  <label>指令本文（ラボの統括 A_計画 に届きます）</label>
+  <textarea id="reqBody" placeholder="例: REQ-L014のW1-GB1を進めよ。fitness空間のεでM/R分解を行い、ドメイン等重みの95%CIを報告せよ。"></textarea>
+  <div class="sendrow">
+    <button class="primary" id="sendBtn">📤 指令を送信</button>
+    <span class="reqno" id="nextReqLabel">REQ-L0??</span>
+    <span class="note" style="margin:0">送信すると ai_lab/tasks/inbox/ に自動作成され、次のtickから処理されます</span>
+  </div>
+</div>
+</section>
+
+<section>
+<div class="sh"><h2>受信箱</h2><span class="cnt" id="inboxCnt"></span></div>
+<div class="card" id="inbox"><div class="empty">読み込み中…</div></div>
+</section>
+
+<section>
+<div class="sh"><h2>今日の納品</h2><span class="cnt" id="outCnt"></span><span class="hspace"></span>
+<button class="small" id="boardBtn">🗂 本部ボード</button></div>
+<div class="card" id="outputs"><div class="empty">読み込み中…</div></div>
+</section>
+
+<section>
+<div class="sh"><h2>閲覧</h2><span class="cnt">mdは整形表示／htmlはそのまま表示</span></div>
+<div class="card">
+  <div class="vhead"><div class="vtitle" id="viewTitle">ファイル名をタップしてください</div></div>
+  <div id="viewHtml" hidden></div>
+  <iframe id="viewFrame" hidden title="preview" sandbox=""></iframe>
+</div>
+</section>
+
+<footer>計算本体は GitHub Actions（無料枠）が30分毎に自動実行。このコンソールは操作窓口です。<br>トークンは90日で失効します。その際は再発行して貼り直してください。</footer>
+
+</div><!-- /app -->
+</div><!-- /wrap -->
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ===== 状態 ===== */
+var S = {};
+try { S = JSON.parse(localStorage.getItem("pi_console") || "{}"); } catch(e) { S = {}; }
+var BRANCH = "main";
+var nextReq = null;
+var prio = "通常";
+var dispatchAt = null;
+
+/* ===== ユーティリティ ===== */
+function $(id){ return document.getElementById(id); }
+function save(){ try { localStorage.setItem("pi_console", JSON.stringify(S)); } catch(e){} }
+var toastTimer = null;
+function toast(t, kind){
+  var m = $("toast");
+  m.textContent = t;
+  m.className = "show " + (kind || "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ m.className = ""; }, kind === "err" ? 9000 : 5000);
+}
+function enc(s){
+  var bytes = new TextEncoder().encode(s), bin = "";
+  for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+function fmtAbs(s){
+  try { return new Date(s).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"}); }
+  catch(e){ return s; }
+}
+function fmtRel(s){
+  try {
+    var d = (Date.now() - new Date(s).getTime()) / 1000;
+    if (d < 60) return "たった今";
+    if (d < 3600) return Math.floor(d/60) + "分前";
+    if (d < 86400) return Math.floor(d/3600) + "時間前";
+    return Math.floor(d/86400) + "日前";
+  } catch(e){ return ""; }
+}
+function esc(s){
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+function nowJST(){
+  return new Date().toLocaleString("sv-SE",{timeZone:"Asia/Tokyo"});
+}
+
+/* ===== GitHub API ===== */
+function api(path, opt){
+  opt = opt || {};
+  opt.headers = {
+    "Accept": "application/vnd.github+json",
+    "Authorization": "Bearer " + S.token,
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  if (opt.body && typeof opt.body !== "string") opt.body = JSON.stringify(opt.body);
+  return fetch("https://api.github.com" + path, opt).then(function(res){
+    if (res.ok) return res.status === 204 ? null : res.json();
+    return res.json().catch(function(){ return {}; }).then(function(j){
+      var m = (j && j.message) ? j.message : res.statusText;
+      if (res.status === 401) m = "トークンが無効・期限切れです。再発行して貼り直してください";
+      else if (res.status === 403) m = "権限不足または利用制限: " + m;
+      else if (res.status === 404) m = "見つかりません（リポジトリ名・パス・権限を確認）: " + m;
+      throw new Error("HTTP " + res.status + " — " + m);
+    });
+  });
+}
+/* 生テキスト取得（base64回避・大ファイルOK） */
+function getRaw(path){
+  return fetch("https://api.github.com/repos/" + S.repo + "/contents/" + path, {
+    headers: {
+      "Accept": "application/vnd.github.raw",
+      "Authorization": "Bearer " + S.token,
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  }).then(function(res){
+    if (res.ok) return res.text();
+    throw new Error("HTTP " + res.status + (res.status === 404 ? "（ファイルなし）" : ""));
+  });
+}
+
+/* ===== 接続設定 ===== */
+$("peekBtn").addEventListener("click", function(){
+  var t = $("token");
+  t.type = t.type === "password" ? "text" : "password";
+});
+$("saveBtn").addEventListener("click", function(){
+  var repo = $("repo").value.trim().replace(/^https?:\/\/github\.com\//i,"").replace(/\/+$/,"");
+  var token = $("token").value.trim();
+  if (!/^[\w.\-]+\/[\w.\-]+$/.test(repo)) { toast("リポジトリは「ユーザー名/リポジトリ名」の形で入力してください", "err"); return; }
+  if (token.length < 20) { toast("トークンが短すぎます。発行されたトークン全文を貼ってください", "err"); return; }
+  S.repo = repo; S.token = token; save();
+  boot();
+});
+$("forgetBtn").addEventListener("click", function(){
+  S = {}; save();
+  $("repo").value = ""; $("token").value = "";
+  $("app").hidden = true; $("setup").open = true;
+  setConn("wait", "未接続");
+  toast("この端末から設定を削除しました（GitHub側のトークンはRevoke推奨）");
+});
+
+function setConn(cls, txt){
+  $("connDot").className = "sdot " + cls;
+  $("connTxt").textContent = txt;
+}
+function stamp(){ $("updAt").textContent = "更新 " + fmtAbs(new Date().toISOString()); }
+
+/* ===== 起動 ===== */
+function boot(){
+  if (!S.repo || !S.token) return;
+  setConn("wait", "接続中…");
+  api("/repos/" + S.repo).then(function(j){
+    BRANCH = j.default_branch || "main";
+    S.private = !!j.private; save();
+    setConn("ok", S.repo + (S.private ? " 🔒" : ""));
+    $("setup").open = false;
+    $("app").hidden = false;
+    $("repo").value = S.repo;
+    refreshAll();
+  }).catch(function(e){
+    setConn("ng", "接続失敗");
+    toast("接続に失敗: " + e.message, "err");
+  });
+}
+
+/* ===== 状態（統計カード＋実行履歴） ===== */
+function runState(r){
+  if (r.status !== "completed") return { c:"run", b:"実行中", v:"⏳ 実行中", cls:"warn" };
+  if (r.conclusion === "success") return { c:"ok", b:"✓ 成功", v:"✓ 成功", cls:"ok" };
+  return { c:"ng", b:"✗ " + r.conclusion, v:"✗ 失敗", cls:"err" };
+}
+function loadStatus(){
+  /* ハートビート */
+  getRaw("ai_lab/logs/heartbeat.txt").then(function(t){
+    var s = t.trim();
+    var alive = s.indexOf("稼働中") >= 0;
+    $("stHb").textContent = alive ? "稼働中" : "停止?";
+    $("stHb").className = "v " + (alive ? "ok" : "warn");
+    $("stHbS").textContent = s.length > 40 ? s.slice(0, 40) + "…" : s;
+  }).catch(function(){
+    $("stHb").textContent = "未取得";
+    $("stHb").className = "v";
+    $("stHbS").textContent = "初回tick前の可能性";
+  });
+  /* 実行履歴 */
+  return api("/repos/" + S.repo + "/actions/runs?per_page=10").then(function(j){
+    var rows = "";
+    j.workflow_runs.forEach(function(r){
+      var st = runState(r);
+      rows += '<div class="run"><span class="dot ' + st.c + '"></span>' +
+        '<span class="nm">#' + r.run_number + "</span>" +
+        '<span class="when">' + esc(r.event) + "・" + fmtRel(r.created_at) + "</span>" +
+        '<span class="badge ' + st.c + '">' + st.b + "</span>" +
+        '<a href="' + esc(r.html_url) + '" target="_blank" rel="noopener">詳細</a></div>';
+    });
+    $("runs").innerHTML = rows || '<div class="empty">実行なし</div>';
+    if (j.workflow_runs.length) {
+      var r0 = j.workflow_runs[0], st0 = runState(r0);
+      $("stRun").textContent = st0.v;
+      $("stRun").className = "v " + st0.cls;
+      $("stRunS").textContent = "#" + r0.run_number + "・" + fmtRel(r0.created_at);
+    }
+  }).catch(function(e){
+    $("runs").innerHTML = '<div class="empty">実行履歴の取得に失敗: ' + esc(e.message) + "</div>";
+  });
+}
+$("runBtn").addEventListener("click", function(){
+  var b = this; b.disabled = true; b.textContent = "送信中…";
+  dispatchAt = Date.now();
+  api("/repos/" + S.repo + "/actions/workflows/lab.yml/dispatches", { method:"POST", body:{ ref: BRANCH } })
+    .then(function(){
+      toast("起動リクエスト送信 ✓ 実行マシンの割当を待ちます（数十秒）");
+      var n = 0;
+      var iv = setInterval(function(){
+        n++;
+        loadStatus().then(function(){
+          var first = document.querySelector("#runs .run .badge");
+          if (first && (first.className.indexOf("run") >= 0 || n >= 4)) {
+            clearInterval(iv);
+            if (n < 4) toast("実行を検出しました ⏳ 完了まで1〜2分");
+          }
+          stamp();
+        });
+      }, 9000);
+    })
+    .catch(function(e){ toast("起動に失敗: " + e.message, "err"); })
+    .then(function(){ b.disabled = false; b.textContent = "▶ 今すぐ1tick回す"; });
+});
+$("refreshBtn").addEventListener("click", function(){ refreshAll(); });
+$("enableBtn").addEventListener("click", function(){
+  var b = this; b.disabled = true;
+  api("/repos/" + S.repo + "/actions/workflows/lab.yml/enable", { method:"PUT" })
+    .then(function(){ toast("workflowを再有効化しました ✓"); })
+    .catch(function(e){ toast("失敗: " + e.message, "err"); })
+    .then(function(){ b.disabled = false; });
+});
+/* 60秒自動更新（画面が見えている時だけ） */
+setInterval(function(){
+  if (S.token && document.visibilityState === "visible" && !$("app").hidden) { loadStatus(); stamp(); }
+}, 60000);
+
+/* ===== 指令送信 ===== */
+$("prioSeg").addEventListener("click", function(e){
+  var b = e.target.closest("button"); if (!b) return;
+  prio = b.getAttribute("data-v");
+  Array.prototype.forEach.call($("prioSeg").children, function(x){ x.className = x === b ? "on" : ""; });
+});
+$("sendBtn").addEventListener("click", function(){
+  var b = this; b.disabled = true; b.textContent = "送信中…";
+  var body = $("reqBody").value.trim();
+  if (!body) { toast("指令本文が空です", "err"); b.disabled = false; b.textContent = "📤 指令を送信"; return; }
+  var title = $("reqTitle").value.trim() || "PI指示";
+  var slug = title.replace(/\s+/g,"_").replace(/[\\\/:*?"<>|#\[\]]/g,"").slice(0,40) || "PI指示";
+  var n = (nextReq === null) ? parseInt(String(Date.now()).slice(-4), 10) : nextReq;
+  var nstr = String(n);
+  if (nstr.length < 3) nstr = ("00" + nstr).slice(-3);
+  var path = "ai_lab/tasks/inbox/REQ-L" + nstr + "_" + slug + ".md";
+  var content = "to: A_計画（統括）\npriority: " + prio + "\nfrom: PI（コンソール経由）\ndate: " + nowJST() + " JST\n----\n\n" + body + "\n";
+  api("/repos/" + S.repo + "/contents/" + path, {
+    method: "PUT",
+    body: { message: "PI指令: " + slug, content: enc(content), branch: BRANCH }
+  }).then(function(){
+    $("reqBody").value = ""; $("reqTitle").value = "";
+    toast("指令を送信しました ✓\n" + path);
+    loadInbox();
+  }).catch(function(e){ toast("送信に失敗: " + e.message, "err"); })
+  .then(function(){ b.disabled = false; b.textContent = "📤 指令を送信"; });
+});
+
+/* ===== 一覧 ===== */
+function fileRow(path, name, pri){
+  var b = document.createElement("button");
+  b.className = "frow" + (pri ? " pri" : "");
+  b.innerHTML = '<span class="ic">' + (pri ? "🧾" : "📄") + '</span><span class="nm">' + esc(name) + '</span><span class="chev">›</span>';
+  b.addEventListener("click", function(){ viewFile(path); });
+  return b;
+}
+function loadInbox(){
+  return api("/repos/" + S.repo + "/contents/ai_lab/tasks/inbox").then(function(list){
+    var box = $("inbox"); box.innerHTML = "";
+    var md = list.filter(function(f){ return f.type === "file" && /\.md$|\.txt$/.test(f.name); });
+    md.forEach(function(f){ box.appendChild(fileRow("ai_lab/tasks/inbox/" + f.name, f.name, f.name.indexOf("REQ-L014") === 0)); });
+    if (!md.length) box.innerHTML = '<div class="empty">空です — 指令を送るとここに現れます</div>';
+    $("inboxCnt").textContent = md.length + "件";
+    $("stInbox").textContent = md.length + "件";
+    $("stInbox").className = "v " + (md.length > 8 ? "warn" : "acc");
+    var maxn = 13;
+    md.forEach(function(f){
+      var m = f.name.match(/REQ-L(\d+)/);
+      if (m) { var v = parseInt(m[1],10); if (v > maxn) maxn = v; }
+    });
+    nextReq = maxn + 1;
+    $("nextReqLabel").textContent = "REQ-L" + (nextReq < 100 ? ("00" + nextReq).slice(-3) : nextReq);
+  }).catch(function(e){
+    if (String(e.message).indexOf("404") >= 0) {
+      $("inbox").innerHTML = '<div class="empty">受信箱はまだありません — 最初の指令を送ると自動作成されます</div>';
+      $("inboxCnt").textContent = "0件"; $("stInbox").textContent = "0件";
+    } else {
+      $("inbox").innerHTML = '<div class="empty">取得に失敗: ' + esc(e.message) + "</div>";
+    }
+  });
+}
+function loadOutputs(){
+  return api("/repos/" + S.repo + "/contents/ai_lab/outputs").then(function(list){
+    var dirs = list.filter(function(f){ return f.type === "dir"; }).map(function(f){ return f.name; }).sort().reverse();
+    if (!dirs.length) {
+      $("outputs").innerHTML = '<div class="empty">まだ納品がありません</div>';
+      $("outCnt").textContent = ""; $("stOut").textContent = "0件";
+      return null;
+    }
+    return api("/repos/" + S.repo + "/contents/ai_lab/outputs/" + dirs[0]).then(function(files){
+      var box = $("outputs"); box.innerHTML = "";
+      var fs = files.filter(function(f){ return f.type === "file"; });
+      fs.slice(0, 15).forEach(function(f){
+        box.appendChild(fileRow("ai_lab/outputs/" + dirs[0] + "/" + f.name, f.name, false));
+      });
+      if (fs.length > 15) {
+        var more = document.createElement("div");
+        more.className = "empty"; more.textContent = "ほか " + (fs.length - 15) + "件（GitHub上で全部見られます）";
+        box.appendChild(more);
+      }
+      if (!fs.length) box.innerHTML = '<div class="empty">今日の納品はまだありません</div>';
+      $("outCnt").textContent = dirs[0] + "・" + fs.length + "件";
+      $("stOut").textContent = fs.length + "件";
+      $("stOut").className = "v acc";
+      $("stOutS").textContent = dirs[0];
+    });
+  }).catch(function(e){
+    if (String(e.message).indexOf("404") >= 0) {
+      $("outputs").innerHTML = '<div class="empty">outputs/ はまだありません（初回tickで作られます）</div>';
+    } else {
+      $("outputs").innerHTML = '<div class="empty">取得に失敗: ' + esc(e.message) + "</div>";
+    }
+  });
+}
+$("boardBtn").addEventListener("click", function(){ viewFile("ai_lab/board.html"); });
+
+/* ===== 閲覧 ===== */
+function viewFile(path){
+  $("viewTitle").textContent = "読み込み中… " + path;
+  $("viewHtml").hidden = true; $("viewFrame").hidden = true;
+  getRaw(path).then(function(txt){
+    $("viewTitle").textContent = path;
+    if (/\.html?$/.test(path)) {
+      var f = $("viewFrame");
+      f.setAttribute("sandbox", "");      /* 完全沙汰止め：見た目だけ描画・脚本は実行されない */
+      f.srcdoc = txt;
+      f.hidden = false;
+    } else if (/\.md$|\.txt$/.test(path)) {
+      $("viewHtml").innerHTML = mdToHtml(txt);
+      $("viewHtml").hidden = false;
+    } else {
+      $("viewHtml").innerHTML = "<pre>" + esc(txt.slice(0, 20000)) + "</pre>";
+      $("viewHtml").hidden = false;
+    }
+    $("viewTitle").scrollIntoView({ behavior:"smooth", block:"start" });
+  }).catch(function(e){
+    $("viewTitle").textContent = "";
+    $("viewHtml").innerHTML = "";
+    $("viewHtml").textContent = "読み込み失敗: " + e.message;
+    $("viewHtml").hidden = false;
+  });
+}
+
+function mdToHtml(src){
+  var lines = String(src).replace(/\r/g,"").split("\n");
+  var out = [], i, inFence = false, fence = [], table = [], list = null, listTag = null;
+  function inline(s){
+    s = esc(s);
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s;
+  }
+  function flushList(){ if (list) { out.push("<" + listTag + ">" + list.join("") + "</" + listTag + ">"); list = null; } }
+  function flushTable(){
+    if (!table.length) return;
+    var rows = table.filter(function(l){ return !/^\|[\s:\-|]+\|?$/.test(l); });
+    var h = "<table>";
+    rows.forEach(function(l, idx){
+      var cells = l.replace(/^\|/,"").replace(/\|$/,"").split("|").map(function(c){ return c.trim(); });
+      var tag = idx === 0 ? "th" : "td";
+      h += "<tr>" + cells.map(function(c){ return "<" + tag + ">" + inline(c) + "</" + tag + ">"; }).join("") + "</tr>";
+    });
+    out.push(h + "</table>"); table = [];
+  }
+  for (i = 0; i < lines.length; i++) {
+    var L = lines[i];
+    if (/^```/.test(L)) {
+      if (inFence) { out.push("<pre><code>" + esc(fence.join("\n")) + "</code></pre>"); fence = []; inFence = false; }
+      else { flushList(); flushTable(); inFence = true; }
+      continue;
+    }
+    if (inFence) { fence.push(L); continue; }
+    if (/^\s*\|/.test(L)) { flushList(); table.push(L); continue; }
+    flushTable();
+    if (/^\s*(---+|\*\*\*+)\s*$/.test(L)) { flushList(); out.push("<hr>"); continue; }
+    var h = L.match(/^(#{1,4})\s+(.*)$/);
+    if (h) { flushList(); out.push("<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"); continue; }
+    var ul = L.match(/^\s*[-*]\s+(.*)$/);
+    if (ul) { if (listTag !== "ul") { flushList(); listTag = "ul"; list = []; } list.push("<li>" + inline(ul[1]) + "</li>"); continue; }
+    var ol = L.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (ol) { if (listTag !== "ol") { flushList(); listTag = "ol"; list = []; } list.push("<li>" + inline(ol[1]) + "</li>"); continue; }
+    flushList();
+    if (L.trim() === "") continue;
+    out.push("<p>" + inline(L) + "</p>");
+  }
+  if (inFence && fence.length) out.push("<pre><code>" + esc(fence.join("\n")) + "</code></pre>");
+  flushList(); flushTable();
+  return out.join("\n");
+}
+
+/* ===== 全体更新 ===== */
+function refreshAll(){
+  stamp();
+  loadStatus(); loadInbox(); loadOutputs();
+}
+if (S.repo && S.token) boot();
+</script>
+</body>
+</html>
