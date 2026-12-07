@@ -182,7 +182,7 @@ footer{margin-top:26px;color:var(--text-3);font-size:11px;text-align:center}
     <button class="primary" id="runBtn">▶ 今すぐ1tick回す</button>
     <button id="refreshBtn">⟳ 更新</button>
     <button class="ghost small" id="enableBtn">workflow再有効化（60日放置対策）</button>
-    <span class="note" style="margin:0 0 0 auto" id="schedNote">自動実行: 30分毎（GitHub側）</span>
+    <span class="note" style="margin:0 0 0 auto" id="schedNote">自動実行: 20分毎（GitHub側）</span>
   </div>
   <div class="runs" id="runs" style="margin-top:8px"></div>
 </div>
@@ -229,7 +229,7 @@ footer{margin-top:26px;color:var(--text-3);font-size:11px;text-align:center}
 </div>
 </section>
 
-<footer>計算本体は GitHub Actions（無料枠）が30分毎に自動実行。このコンソールは操作窓口です。<br>トークンは90日で失効します。その際は再発行して貼り直してください。</footer>
+<footer>計算本体は GitHub Actions（無料枠）が20分毎に自動実行。このコンソールは操作窓口です。<br>トークンは90日で失効します。その際は再発行して貼り直してください。</footer>
 
 </div><!-- /app -->
 </div><!-- /wrap -->
@@ -570,7 +570,7 @@ function mdToHtml(src){
     s = s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     return s;
   }
-  function flushList(){ if (list) { out.push("<" + listTag + ">" + list.join("") + "</" + listTag + ">"); list = null; } }
+  function flushList(){ if (list) { out.push("<" + listTag + ">" + list.join("") + "</" + listTag + ">"); list = null; listTag = null; } }
   function flushTable(){
     if (!table.length) return;
     var rows = table.filter(function(l){ return !/^\|[\s:\-|]+\|?$/.test(l); });
